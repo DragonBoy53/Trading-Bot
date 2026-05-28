@@ -1,0 +1,61 @@
+//@version=5
+strategy("Assignment 4 Crypto Bot - EMA + RSI Strategy", overlay=true, initial_capital=10000, default_qty_type=strategy.fixed, default_qty_value=0.001, pyramiding=0, process_orders_on_close=true)
+
+// ===============================
+// Inputs
+// ===============================
+fastEmaLength = input.int(9, title="Fast EMA Length")
+slowEmaLength = input.int(21, title="Slow EMA Length")
+rsiLength     = input.int(14, title="RSI Length")
+rsiBuyMax     = input.float(70, title="Buy only if RSI is below")
+rsiSellMin    = input.float(30, title="Sell only if RSI is above")
+
+symbolToSend  = input.string("ETHUSDT", title="Exchange Symbol")
+orderQty      = input.float(0.01, title="Order Quantity")
+webhookSecret = input.string("change_this_secret_123", title="Webhook Secret")
+
+// ===============================
+// Indicator Calculations
+// ===============================
+fastEma = ta.ema(close, fastEmaLength)
+slowEma = ta.ema(close, slowEmaLength)
+rsiValue = ta.rsi(close, rsiLength)
+
+// ===============================
+// Buy/Sell Conditions
+// ===============================
+// Buy when fast EMA crosses above slow EMA and RSI is not overbought.
+// Sell when fast EMA crosses below slow EMA and RSI is not oversold.
+buyCondition  = ta.crossover(fastEma, slowEma) and rsiValue < rsiBuyMax
+sellCondition = ta.crossunder(fastEma, slowEma) and rsiValue > rsiSellMin
+
+// Avoid repeated orders in same direction
+canBuy  = buyCondition and strategy.position_size <= 0
+canSell = sellCondition and strategy.position_size > 0
+
+// ===============================
+// JSON Alert Messages
+// ===============================
+// These messages are sent to the Python Flask webhook server.
+buyMessage = '{"secret":"' + webhookSecret + '","signal":"buy","symbol":"' + symbolToSend + '","quantity":' + str.tostring(orderQty) + ',"strategy":"EMA_RSI","price":' + str.tostring(close) + ',"bar_time":' + str.tostring(time) + '}'
+sellMessage = '{"secret":"' + webhookSecret + '","signal":"sell","symbol":"' + symbolToSend + '","quantity":' + str.tostring(orderQty) + ',"strategy":"EMA_RSI","price":' + str.tostring(close) + ',"bar_time":' + str.tostring(time) + '}'
+
+// ===============================
+// Strategy Orders + Alerts
+// ===============================
+if canBuy
+    strategy.entry("BUY", strategy.long, qty=orderQty, alert_message=buyMessage)
+    alert(buyMessage, alert.freq_once_per_bar_close)
+
+if canSell
+    strategy.close("BUY", alert_message=sellMessage)
+    alert(sellMessage, alert.freq_once_per_bar_close)
+
+// ===============================
+// Plotting on Chart
+// ===============================
+plot(fastEma, title="Fast EMA", linewidth=2)
+plot(slowEma, title="Slow EMA", linewidth=2)
+
+plotshape(canBuy, title="Buy Signal", location=location.belowbar, style=shape.labelup, text="BUY", color=color.green, textcolor=color.white, size=size.small)
+plotshape(canSell, title="Sell Signal", location=location.abovebar, style=shape.labeldown, text="SELL", color=color.red, textcolor=color.white, size=size.small)
